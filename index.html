@@ -1,0 +1,171 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fwoggiepum Jump</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;font-family:Arial,sans-serif;background:#1e90ff}
+canvas{display:block;background:linear-gradient(#67c8ff,#1e90ff)}
+#ui{position:fixed;top:15px;left:15px;color:#fff;font-size:28px;font-weight:bold;background:rgba(0,0,0,.35);padding:10px 18px;border-radius:12px;z-index:10}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);z-index:20}
+.panel{background:#fff;color:#222;padding:32px;border-radius:24px;text-align:center;width:min(90vw,520px)}
+button{border:none;border-radius:999px;padding:14px 28px;font-size:20px;font-weight:bold;cursor:pointer;background:#2ecc71;color:#fff;margin-top:15px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="ui">🐸 Skor: <span id="score">0</span></div>
+<div id="overlay">
+  <div class="panel">
+    <h1>🐸 Fwoggiepum Jump</h1>
+    <p>Bantu Fwoggiepum melompat di atas daun teratai! 🍃</p>
+    <p>Gunakan tombol ← dan → atau sentuh layar.</p>
+    <button onclick="startGame()">▶ Mulai Game</button>
+  </div>
+</div>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const scoreEl = document.getElementById('score');
+function resize(){ canvas.width = innerWidth; canvas.height = innerHeight; }
+addEventListener('resize', resize); resize();
+
+const GRAVITY = 0.35, JUMP = -11;
+let running = false, score = 0, cameraY = 0, bestY = Infinity;
+const keys = {}, platforms = [];
+const frog = {x:0,y:0,w:42,h:42,vx:0,vy:0};
+
+function rand(a,b){ return Math.random()*(b-a)+a; }
+function createPlatform(y){
+  return {x:rand(20, canvas.width-140), y:y, w:rand(90,140), h:20, vx:(Math.random()<0.5?-1:1)*rand(1,2.5)};
+}
+function resetGame(){
+  score = 0; cameraY = 0; bestY = Infinity; scoreEl.textContent = '0'; platforms.length = 0;
+  let y = canvas.height - 80;
+  for(let i=0;i<16;i++){ platforms.push(createPlatform(y)); y -= rand(90,130); }
+  const start = platforms[0];
+  frog.x = start.x + start.w/2 - frog.w/2;
+  frog.y = start.y - frog.h;
+  frog.vx = 0; frog.vy = JUMP;
+}
+function startGame(){
+  overlay.classList.add('hidden');
+  resetGame();
+  running = true;
+  loop();
+}
+window.startGame = startGame;
+
+addEventListener('keydown', e => keys[e.key] = true);
+addEventListener('keyup', e => keys[e.key] = false);
+addEventListener('touchmove', e => {
+  frog.x = e.touches[0].clientX - frog.w/2;
+  e.preventDefault();
+}, {passive:false});
+
+function gameOver(){
+  running = false;
+  overlay.classList.remove('hidden');
+  overlay.querySelector('.panel').innerHTML =
+    '<h1>💦 Game Over</h1><p>Skor Akhir: <strong>'+score+
+    '</strong></p><p>Fwoggiepum tercebur ke air! 🐸</p><button onclick="startGame()">🔄 Main Lagi</button>';
+}
+function updatePlatforms(){
+  for(const p of platforms){
+    p.x += p.vx;
+    if(p.x <= 0 || p.x + p.w >= canvas.width) p.vx *= -1;
+  }
+  let topY = Math.min(...platforms.map(p => p.y));
+  while(topY > cameraY - 200){
+    const np = createPlatform(topY - rand(90,130));
+    platforms.push(np);
+    topY = np.y;
+  }
+  for(let i=platforms.length-1;i>=0;i--){
+    if(platforms[i].y - cameraY > canvas.height + 200) platforms.splice(i,1);
+  }
+}
+function updateFrog(){
+  if(keys['ArrowLeft']) frog.vx = -5;
+  else if(keys['ArrowRight']) frog.vx = 5;
+  else frog.vx *= 0.85;
+  frog.x += frog.vx;
+  if(frog.x < -frog.w) frog.x = canvas.width;
+  if(frog.x > canvas.width) frog.x = -frog.w;
+
+  frog.vy += GRAVITY;
+  frog.y += frog.vy;
+
+  if(frog.vy > 0){
+    for(const p of platforms){
+      const prevBottom = frog.y + frog.h - frog.vy;
+      const currBottom = frog.y + frog.h;
+      if(currBottom >= p.y && prevBottom <= p.y &&
+         frog.x + frog.w > p.x && frog.x < p.x + p.w){
+        frog.y = p.y - frog.h;
+        frog.vy = JUMP;
+        if(p.y < bestY){
+          bestY = p.y;
+          score++;
+          scoreEl.textContent = score;
+        }
+        break;
+      }
+    }
+  }
+
+  const screenY = frog.y - cameraY;
+  if(screenY < canvas.height * 0.35) cameraY = frog.y - canvas.height * 0.35;
+  if(frog.y - cameraY > canvas.height + 50) gameOver();
+}
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  for(let i=0;i<canvas.height;i+=40){
+    ctx.fillStyle = i % 80 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.03)';
+    ctx.fillRect(0,i,canvas.width,40);
+  }
+
+  for(const p of platforms){
+    const sy = p.y - cameraY;
+    if(sy < -50 || sy > canvas.height + 50) continue;
+    ctx.fillStyle = '#2e8b57';
+    ctx.beginPath();
+    ctx.ellipse(p.x + p.w/2, sy + p.h/2, p.w/2, p.h/2, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  const sy = frog.y - cameraY;
+  ctx.fillStyle = '#32cd32';
+  ctx.beginPath();
+  if(ctx.roundRect){ ctx.roundRect(frog.x, sy, frog.w, frog.h, 12); }
+  else { ctx.rect(frog.x, sy, frog.w, frog.h); }
+  ctx.fill();
+
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(frog.x+12, sy+10, 6, 0, Math.PI*2);
+  ctx.arc(frog.x+30, sy+10, 6, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(frog.x+12, sy+10, 2.5, 0, Math.PI*2);
+  ctx.arc(frog.x+30, sy+10, 2.5, 0, Math.PI*2);
+  ctx.fill();
+}
+function loop(){
+  if(!running) return;
+  updatePlatforms();
+  updateFrog();
+  draw();
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
